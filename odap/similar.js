@@ -3,8 +3,8 @@
 // - 시험 대비 준비: 시험 기간에 한 번 누르면 같은 학년 학원 교재 문항을 미리 모으고(무료) 단원·유형·난이도를 붙여 둠(AI)
 // - 후보는 이 학생에게 배정되지 않은 교재에서만, 모자라면 AI 변형 문항(다른 AI가 따로 풀어 확인)
 import * as F from './folders.js';
-import { pageText, normNo } from './outline.js';
-import { problemText, cropProblem, toJpegBase64 } from './crop.js?v=2';
+import { pageText, normNo } from './outline.js?v=2';
+import { problemText, cropProblem, toJpegBase64 } from './crop.js?v=3';
 import { printDoc } from './print/print.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

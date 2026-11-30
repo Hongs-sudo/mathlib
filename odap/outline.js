@@ -14,7 +14,7 @@ export async function pageText(pdf, n) {
   const vp = page.getViewport({ scale: 1 });
   const tc = await page.getTextContent();
   const raw = tc.items.filter((it) => it.str && it.str.trim()).map((it) => ({
-    s: it.str, x: it.transform[4], y: vp.height - it.transform[5], h: Math.abs(it.transform[3]) || it.height || 0, w: it.width || 0,
+    s: it.str, x: it.transform[4], y: vp.height - it.transform[5], h: Math.abs(it.transform[3]) || it.height || 0, w: it.width || 0, f: it.fontName,
   }));
   // 굵게 보이려고 같은 글자를 같은 자리에 두 번 찍은 교재가 있어 겹친 조각은 하나만 남김
   const items = [];
@@ -57,7 +57,14 @@ export function readProblemPage({ W, H, items }) {
     const t = l.text.split(' ')[0]; // 숫자가 한 글자씩 쪼개져 있어도 줄로 합친 뒤 첫 덩어리를 봄
     if (/^\d{1,4}$/.test(t) && Number(t) > 0 && (first.h >= 12 || first.h >= med * 1.08 || l.text === t)) nos.push(t);
   }
-  return { head: cleanLabel(head), nos };
+  // 번호 순서 단원 나누기용: 줄 맨 앞 두 조각 안의 큰 글씨 숫자 (다른 글자와 붙어 읽힌 '08【주관식…', 앞에 ②가 낀 '②11 …'도 잡음)
+  const seqNos = [];
+  for (const l of lines(items, W, true)) {
+    if (l.y < H * 0.07 || l.y > H * 0.93) continue;
+    const it = l.items.slice(0, 2).find((x) => /^\d{1,3}$/.test(String(x.s).trim()) && x.h >= Math.max(12, med * 1.3));
+    if (it) seqNos.push(String(it.s).trim());
+  }
+  return { head: cleanLabel(head), nos, seqNos };
 }
 
 // 문제 PDF 전체 → 구역 목록
@@ -68,9 +75,9 @@ export async function readOutline(pdf, onProgress) {
     if (pt.items.length > 3) textPages++;
     const r = readProblemPage(pt);
     onProgress?.(p, pdf.numPages);
-    if (r.nos.length) raw.push({ p, ...r });
+    if (r.nos.length || r.seqNos.length) raw.push({ p, ...r });
   }
-  const sections = []; const where = {};
+  let sections = []; let where = {};
   for (const { p, head, nos } of raw) {
     const key = normKey(head) || 'p' + p;
     let sec = sections.find((s) => s.key === key);
@@ -88,7 +95,56 @@ export async function readOutline(pdf, onProgress) {
     }
     delete sec.hits;
   }
+  // 단원 제목이 그림이라 글자로 없는 교재(예: 기출문제 마스터): 쪽 맨 위 줄이 매번 달라 구역이 수십 개로 쪼개짐.
+  // 이런 책은 문항 번호가 단원마다 01부터 다시 시작하므로, 번호가 처음으로 돌아가는 곳에서 단원을 나눈다. (11-30, 중1-2 기말대비 C)
+  const anyHead = raw.some((r) => HEAD.test(r.head));
+  const seq = bySequence(raw);
+  if (!anyHead && seq.sections.length >= 2 && sections.filter((s) => s.nos.length).length > seq.sections.length * 2) ({ sections, where } = seq);
   return { sections: sections.filter((s) => s.nos.length), where, textPages, pages: pdf.numPages };
+}
+
+// 번호 순서로 단원 나누기: 번호가 1(또는 01)로 돌아가면 새 단원. 제목은 그 단원 쪽들의 '1.3 작도와 합동' 같은 줄에서, 없으면 'n단원'.
+function bySequence(raw) {
+  const all = (r) => (r.seqNos && r.seqNos.length ? r.seqNos : r.nos);
+  const zero = raw.some((r) => all(r).some((n) => /^0\d/.test(n)));
+  const len = zero ? (raw.flatMap(all).find((n) => /^0\d/.test(n)) || '00').length : 0;
+  const sections = []; const where = {}; let cur = null; let last = 0;
+  const TITLE = /^(\d+\.\d+)\s*([가-힣][가-힣\s·와과의]{1,24})$/;
+  const cand = [];
+  for (const r of raw) for (const no of all(r)) if (!len || no.length === len) cand.push({ p: r.p, head: r.head, no, n: parseInt(no, 10) });
+  for (let i = 0; i < cand.length; i++) {
+    const { p, head, no, n } = cand[i];
+    {
+      // 건너뛴 번호(예: 07 다음 10)는 그다음 번호가 이어질 때만 인정 — 사진 속 날짜 같은 큰 숫자 거르기
+      if (cur && n > last + 1 && n <= last + 4) { const nx = cand[i + 1]; if (nx && nx.n !== n + 1 && nx.n !== 1) continue; }
+      // 순서를 이어 가는 번호만 문항 번호로 봄 (표 안의 숫자 등 제외): 다음 번호(빠진 번호 몇 개까지 허용) 또는 01로 다시 시작
+      if (cur && n === 1 && last > 1) { cur = null; }
+      else if (cur && (n <= last || n > last + 4)) continue;
+      if (!cur) { cur = { k: sections.length + 1, pages: [], nos: [], titles: {} }; sections.push(cur); }
+      last = n;
+      if (!cur.nos.includes(no)) cur.nos.push(no);
+      if (!cur.pages.includes(p)) cur.pages.push(p);
+      const t = String(head || '').trim().match(TITLE); if (t) { const lab = `${t[1]} ${t[2].trim()}`; cur.titles[lab] = (cur.titles[lab] || 0) + 1; }
+      cur.where = cur.where || {}; cur.where[normNo(no)] ??= p;
+    }
+  }
+  // 사이에 빠진 번호(글자층에 안 보이는 번호)는 바로 앞 번호의 쪽으로 채움 — 오답 입력 버튼이 빠지지 않게
+  sections.forEach((sc) => {
+    const ns = sc.nos.map((x) => parseInt(x, 10)); const w = len || 1; const fill = [];
+    for (let k = 2; k <= Math.max(...ns); k++) if (!ns.includes(k) && ns.includes(k - 1)) { const no = String(k).padStart(w, '0'); fill.push(no); sc.where[String(k)] ??= sc.where[String(k - 1)]; ns.push(k); }
+    if (fill.length) sc.nos = [...sc.nos, ...fill].sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
+  });
+  const out = sections.map((sc) => {
+    const best = Object.entries(sc.titles).sort((a, b) => b[1] - a[1])[0];
+    const label = best ? best[0] : `${sc.k}단원 (${sc.pages[0]}쪽~)`;
+    // 키는 제목 그대로(해설지의 '1.3 작도와 합동' 제목과 맞춰 정답을 찾음), 제목이 없거나 겹치면 'n단원'
+    let key = best ? normKey(best[0]) : `${sc.k}단원`;
+    if (sections.some((o) => o !== sc && o._key === key)) key = `${sc.k}단원${key}`;
+    sc._key = key;
+    Object.entries(sc.where).forEach(([no, p]) => { where[key + '|' + no] = p; });
+    return { key, label, pages: sc.pages, nos: sc.nos, seq: true };
+  });
+  return { sections: out, where };
 }
 
 // 해설 PDF → { ans: {구역키|번호: 정답}, sol: {구역키|번호: [잘라낼 영역…]} }
@@ -97,13 +153,22 @@ export async function readOutline(pdf, onProgress) {
 // keys: 문제 PDF에서 읽은 구역 키 목록 (제목 줄을 알아보는 데 씀)
 export async function readAnswerBook(pdf, keys = []) {
   const known = new Set(keys);
-  const headOf = (t) => { const m = t.match(HEAD); if (m) return normKey(m[0]); const k = normKey(cleanLabel(t)); if (known.has(k)) return k; if (/^\S+\/\S/.test(t) && !/\d\s*\/\s*\d/.test(t)) return k; return null; };
+  // 문제 PDF가 '1.3 작도와 합동'처럼 회차 없이 나뉜 교재: 해설지에 쪽마다 깔린 '…n회차 - n레벨' 글자는 틀(숨은 글자)이라 지우고, 아는 제목만 구역으로 봄
+  const plain = keys.length > 0 && keys.every((k) => /^(\d+(\.\d+)+[^/]*|\d+단원.*)$/.test(k) && !/회차/.test(k));
+  const JUNK = /\d+(?:\.\d+)+\s*[^\d\n]*?\s*\d+\s*회차(?:\s*-\s*\d+\s*레벨)?/g;
+  const tidy = (t) => (plain ? t.replace(/[\u0000-\u001f]/g, ' ').replace(JUNK, ' ').replace(/\s+/g, ' ').trim() : t);
+  const headOf = (t) => { if (plain) { const k = normKey(cleanLabel(t)); return known.has(k) ? k : null; } const m = t.match(HEAD); if (m) return normKey(m[0]); const k = normKey(cleanLabel(t)); if (known.has(k)) return k; if (/^\S+\/\S/.test(t) && !/\d\s*\/\s*\d/.test(t)) return k; return null; };
   const quick = {}, detail = {}, sol = {};
   let secQ = null, secD = null, open = null;
   const close = () => { if (open && open.segs.length) sol[open.k] = open.segs; open = null; };
   for (let p = 1; p <= pdf.numPages; p++) {
     const pt = await pageText(pdf, p);
+    if (plain) { // 숨은 글자 층(다른 교재의 '…회차' 해설이 같은 자리에 깔림)은 그 글꼴째 뺌
+      const ghost = new Set(pt.items.filter((i) => /회차/.test(i.s)).map((i) => i.f));
+      if (ghost.size) pt.items = pt.items.filter((i) => !ghost.has(i.f));
+    }
     const ls = lines(pt.items, pt.W, true);
+    if (plain) for (const l of ls) l.text = tidy(l.text);
     const isQuick = ls.some((l) => /빠른\s*정답/.test(l.text));
     if (isQuick) {
       for (const l of ls) {

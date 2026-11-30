@@ -1,5 +1,5 @@
 // 원본 문항·해설 잘라내기: PDF 글자층으로 위치를 찾고, 고해상도로 그려서 그 부분만 잘라 냅니다 (AI 없음)
-import { pageText, lines, normNo } from './outline.js';
+import { pageText, lines, normNo } from './outline.js?v=2';
 
 const DPI = 200;
 
