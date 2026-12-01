@@ -492,13 +492,19 @@ export function createWrong(ctx) {
     const page = w.page || o.where?.[key] || d.page;
     const up = {};
     if (!d.crop && !isScan(o) && page) {
-      const c = await cropProblem(await openBookPdf(b, 'q', roots), page, w.no);
-      if (c) { up.crop = c; up.page = page; }
+      try {
+        const c = await cropProblem(await openBookPdf(b, 'q', roots), page, w.no);
+        if (c) { up.crop = c; up.page = page; }
+      } catch (e) {
+        // 교재는 이미 정리됐는데 이 문항만 그림이 없음 = 원본에서 잘라내지 못한 문항 (원장님 PC에서도 같음)
+        if (e.notReady && isReady(b)) throw new Error('원본에서 잘라내지 못한 문항입니다 (원장님 AI 타이핑 필요)');
+        throw e;
+      }
     }
     const segs = o.sol?.[key];
     if (!d.sol && segs?.length) {
-      const ap = await openBookPdf(b, 'a', roots);
-      if (ap) { const c = await cropRegions(ap, segs); if (c) up.sol = c; }
+      // 해설 그림은 없어도 문항은 만듦 (이 PC에 해설지 폴더가 없으면 빠른 정답만)
+      try { const ap = await openBookPdf(b, 'a', roots); if (ap) { const c = await cropRegions(ap, segs); if (c) up.sol = c; } } catch (e) { if (!e.notReady) throw e; }
     }
     if (!d.answer && o.ans?.[key]) up.answer = o.ans[key];
     if (Object.keys(up).length) await fs.setDoc(r, clean({ ...up, bookId: b.id, sec: w.sec, no: w.no, nkey: normNo(w.no), status: d.status || 'review', at: d.at || Date.now() }), { merge: true });
