@@ -5,7 +5,7 @@
 //   examScopes → scopes   aiUsage → meta/wnUsage
 // 권한: 선생님은 자기 학생만(Firestore 규칙). AI(재타이핑·풀이·유사문항)는 [AI 연결] 뒤 버튼을 누를 때만.
 //   선생님 AI: 오답노트 Worker 허용 목록이 필요 — 선생님이 [AI 연결]하면 참여 신청이 올라가고, 원장님이 앱을 열 때 자동 허용(선생님 관리에 등록된 이메일만).
-import { createWrong } from './odap/wrong.js?v=6';
+import { createWrong } from './odap/wrong.js?v=7';
 import { createSimilar } from './odap/similar.js?v=2';
 import * as F from './odap/folders.js';
 import { printDoc } from './odap/print/print.js';
@@ -227,12 +227,17 @@ window.SudoWN = function (H) {
         <button type="button" class="btn ghost" id="wnNote" ${pr.length ? '' : 'disabled'}>오답노트 만들기</button><button type="button" class="btn" id="wnIn">오답 입력</button></div></div>
       ${pr.length ? `<div class="wnprog">${pr.map((b) => `<div class="wnp"><b>${esc(b.title)}</b><span class="wnbar"><i style="width:${b.total ? Math.round((b.done / b.total) * 100) : 0}%"></i></span><small>오답 ${b.total} · 오답노트 ${b.done}${b.fixed ? ` · 해결 ${b.fixed}` : ''}${b.left.length ? ` · 남은 단원 ${esc(b.left.slice(0, 3).join(', '))}${b.left.length > 3 ? ' 외' : ''}` : ''}</small></div>`).join('')}</div>`
         : `<div class="empty">${(s.catalogIds || []).length ? `교재 ${(s.catalogIds || []).length}종이 있습니다. ` : ''}아직 입력한 오답이 없습니다. [오답 입력]에서 교재를 고르고 틀린 번호를 누르세요.</div>`}
-      ${sheets.length ? `<h3 class="wnh3">만든 오답노트 ${sheets.length}개</h3><div class="wnsheets">${sheets.slice(0, 12).map((x) => `<div class="wns"><span>${esc(new Date(x.at).toLocaleDateString('ko-KR'))} · ${esc(x.kind || '1차')} · ${x.count || 0}문항${x.scope ? ' · ' + esc(x.scope) : ''}<br><small class="dl">${esc((x.books || []).join(' · '))}</small></span>
+      ${sheets.length ? `<h3 class="wnh3">만든 오답노트 ${sheets.length}개</h3><div class="wnsheets">${sheets.slice(0, 12).map((x) => `<div class="wns"><span>${esc(new Date(x.at).toLocaleDateString('ko-KR'))} · ${esc(x.kind || '1차')} · ${x.count || 0}문항${(x.pending || []).length ? ` <span class="pill gold" title="원장님 PC에서 문항 그림을 준비하면 자동으로 채워집니다">준비 중 ${x.pending.length}문항</span>` : ''}${x.scope ? ' · ' + esc(x.scope) : ''}<br><small class="dl">${esc((x.books || []).join(' · '))}</small></span>
         <span class="wnsb"><button type="button" class="linkbtn" data-wp="${esc(x.id)}" data-aud="student">학생용</button><button type="button" class="linkbtn" data-wp="${esc(x.id)}" data-aud="teacher">선생님용</button>${(!x.kind || x.kind === '1차') && x.items ? `<button type="button" class="linkbtn" data-ws="${esc(x.id)}" title="이 오답노트의 문항마다 같은 수준(유사1)·한 단계 위(유사2) 문항을 찾아 2차 오답노트를 만듭니다">${sheets.some((y) => y.from === x.id) ? '유사문항 다시' : '유사문항 만들기'}</button>` : ''}<button type="button" class="linkbtn" data-we="${esc(x.id)}">고치기</button><button type="button" class="linkbtn" data-wd="${esc(x.id)}">지우기</button></span></div>`).join('')}</div>` : ''}
       ${recsHtml(s)}
       ${owner ? `<p class="dl">유사문항 후보 미리 모으기 (시험 기간 시작 때 한 번): <button type="button" class="linkbtn" id="wnPrep">새 시험 준비</button> · <button type="button" class="linkbtn" id="wnPool">준비한 것 지금 모으기</button> <span id="wnPoolMsg"></span></p>` : ''}
       <p class="dl wnfoot">같은 구역을 다시 풀고 '다 맞음·풀었음'으로 입력할 때 그 번호가 오답에 없으면 맞힌 것으로 셉니다. 2번 연달아 맞히면 '해결'.${owner ? '' : ' AI(스캔본 타이핑·풀이·유사문항)는 [AI 연결]을 한 번 누르고, 원장님이 허용하면 쓸 수 있습니다.'}</p>`;
     const re = async () => { const f = await fresh(st.id); if (f) { Object.assign(st, { odap: f.odap }); refresh(); } };
+    // 준비 중이던 문항이 원장님 PC에서 준비됐으면 오답노트에 채움
+    if (sheets.some((x) => (x.pending || []).length) && !W.filling) {
+      W.filling = true;
+      WR.fillPending(s).then((n) => { if (n) { toast(`준비 중이던 ${n}문항이 오답노트에 채워졌습니다`); return re(); } }).catch((e) => console.warn('[wn] 채우기', e.message)).finally(() => { W.filling = false; });
+    }
     W.onClose = () => { re().catch(() => {}); };
     const run = (fn) => async (ev) => { const b = ev.currentTarget; b.disabled = true; try { const f = await fresh(st.id); await fn(f || s); } catch (e) { toast(e.message); } b.disabled = false; };
     box.querySelector('#wnIn').onclick = run((f) => WR.entry(f));
@@ -372,7 +377,81 @@ window.SudoWN = function (H) {
     try { const r = await WR.prepItem({ bookId: x.bookId, sec: x.sec, no: x.no, label: x.secLabel || x.label, title: x.title }, roots, { usd: 0, calls: 0 }); return { ok: !!(r.it && (r.it.crop || r.it.stem)), ans: (r.it && (r.it.answer || '')) || '' }; }
     catch (e) { return { ok: false, err: e.message }; } finally { W.quiet = false; }
   }
+  // ---------- 원장님 PC: 선생님이 기다리는 교재 문항 그림을 자동으로 잘라 두기 ----------
+  // 기다리는 교재 = 오답노트에 '준비 중' 문항이 있는 교재 + 최근 30일 오답 기록이 있는데 그림이 없는 교재
+  // 폴더 허락이 있으면 바로 시작, 없으면 화면 위 한 줄 알림의 [허락하고 시작]으로 (허락 창은 버튼을 눌러야 뜸)
+  let autoRan = false;
+  async function autoCrop() {
+    if (!owner || autoRan || !F.supported()) return;
+    autoRan = true;
+    await WR.catalog();
+    const [ss, ms] = await Promise.all([db.collection('students').get(), db.collection('members').get().catch(() => ({ docs: [] }))]);
+    const names = {}; ms.docs.forEach((d) => { names[d.id.toLowerCase()] = d.data().name || d.id.split('@')[0]; });
+    const need = new Map(); const since = Date.now() - 30 * 864e5;
+    const add = (bid, who, n) => {
+      const rid = WR.repOf(bid); const b = WR.bookOf(rid); if (!b || WR.isReady(b) || !(b.outline && b.outline.v === 2)) return;
+      const e = need.get(rid) || { b, n: 0, who: new Set() }; e.n += n; if (who) e.who.add(who); need.set(rid, e);
+    };
+    ss.docs.forEach((d) => {
+      const x = d.data(), o = x.odap || {}, who = names[String(x.owner || '').toLowerCase()] || '';
+      (o.sheets || []).forEach((sh) => (sh.pending || []).forEach((w) => add(w.bookId, who, 1)));
+      (o.records || []).filter((r) => (r.at || 0) > since).forEach((r) => add(r.bookId, who, 0));
+    });
+    if (!need.size) return;
+    const list = [...need.values()].sort((a, b) => b.n - a.n);
+    const bar = cropBar();
+    const title = `선생님이 기다리는 교재 ${list.length}권`;
+    const sub = list.map((e) => `${e.b.title}${e.n ? ` · 준비 중 ${e.n}문항` : ''}${e.who.size ? ` · ${[...e.who].join(', ')}` : ''}`).join(' / ');
+    // 필요한 폴더 허락
+    const roots = await F.listRoots().catch(() => []);
+    const labelOf = (b) => (WR.internals.fileOf(b, 'q') || {}).label;
+    const usable = (b) => { const r = roots.find((x) => x.label === labelOf(b)); return r ? within(F.permission(r), 2000, 'prompt').then((p) => (p === 'granted' ? r : { ask: r })) : null; };
+    const plan = [];
+    for (const e of list) {
+      let pick = null, ask = null;
+      for (const id of [e.b.id, ...(e.b.twins || [])]) { const b = WR.bookOf(id); const u = b && await usable(b); if (u && !u.ask) { pick = b; break; } if (u && u.ask && !ask) ask = { b, r: u.ask }; }
+      plan.push({ e, pick, ask });
+    }
+    const asks = [...new Set(plan.filter((p) => !p.pick && p.ask).map((p) => p.ask.r))];
+    const go = async () => {
+      let stop = false, done = 0, filled = 0;
+      for (const p of plan) {
+        const b = p.pick || (p.ask && p.ask.b); if (!b) continue;
+        if (stop) break;
+        bar(`${title} — 문항 자르는 중`, `${p.e.b.title} · 시작`, [['멈춤', () => { stop = true; }]]);
+        try {
+          const res = await precrop('ob_' + b.id, (i, n) => bar(`${title} — 문항 자르는 중`, `${p.e.b.title} · ${i}/${n}문항`, [['멈춤', () => { stop = true; }]]), () => stop);
+          if (!stop) { const at = new Date().toISOString(); await db.collection('sources').doc('ob_' + b.id).update({ cropsAt: at, cropsN: res.ok }); b.cropsAt = at; b.cropsN = res.ok; done++; }
+        } catch (err) { console.warn('[wn] 자동 자르기', b.title, err.message); }
+      }
+      // 준비 중이던 오답노트 채우기
+      bar(`${title} — 오답노트 채우는 중`, '잠시만요', []);
+      for (const d of ss.docs) {
+        if (!((d.data().odap || {}).sheets || []).some((x) => (x.pending || []).length)) continue;
+        try { filled += await WR.fillPending({ id: d.id }); } catch (err) { console.warn('[wn] 채우기', err.message); }
+      }
+      bar(stop ? '문항 자르기를 멈췄습니다' : `교재 ${done}권 준비 완료`, filled ? `선생님 오답노트에 ${filled}문항을 채웠습니다` : '선생님들이 이제 MYBOX 없이 오답노트를 만들 수 있습니다', [['닫기', () => bar(null)]]);
+      setTimeout(() => bar(null), 15000);
+    };
+    if (!plan.some((p) => p.pick || p.ask)) {
+      bar(title, `${sub} — 이 PC에는 교재 폴더가 연결되어 있지 않습니다. 자료함 → [MYBOX 교재 폴더]가 연결된 원장님 PC에서 앱을 열면 자동으로 준비합니다.`, [['닫기', () => bar(null)]]);
+      return;
+    }
+    if (asks.length && !plan.some((p) => p.pick)) {
+      bar(title, `${sub} — MYBOX 폴더 허락이 필요합니다`, [['허락하고 시작', async () => { try { await F.reconnectAll(asks); } catch (_) {} go(); }], ['나중에', () => bar(null)]]);
+    } else go();
+  }
+  function cropBar() {
+    let el = document.getElementById('wnCropBar');
+    if (!el) { document.body.insertAdjacentHTML('afterbegin', '<div id="wnCropBar" class="cropbar" hidden></div>'); el = document.getElementById('wnCropBar'); }
+    return (head, sub, btns = []) => {
+      if (head === null) { el.hidden = true; return; }
+      el.hidden = false;
+      el.innerHTML = `<div class="cbt"><b>${esc(head)}</b><span>${esc(sub)}</span></div><div class="cbb">${btns.map((b, i) => `<button type="button" class="btn ${i ? 'ghost' : ''}" data-cb="${i}">${esc(b[0])}</button>`).join('')}</div>`;
+      el.querySelectorAll('[data-cb]').forEach((x) => x.onclick = () => btns[x.dataset.cb][1]());
+    };
+  }
   async function liveRoots() { try { const rs = await F.listRoots(); const ok = []; for (const r of rs) { if ((await F.permission(r)) === 'granted') ok.push(r); } return ok.length ? ok : null; } catch { return null; } }
-  return { repick, approveTeachers, prepBook, liveRoots, panel, readOutline, precrop, printSet, catalog, folders, reconnect, addFolder, openFile, DEFAULT_ROOTS: F.DEFAULT_ROOTS, asStudent, progress: (s) => WR.progress(asStudent(s)) };
+  return { autoCrop, repick, approveTeachers, prepBook, liveRoots, panel, readOutline, precrop, printSet, catalog, folders, reconnect, addFolder, openFile, DEFAULT_ROOTS: F.DEFAULT_ROOTS, asStudent, progress: (s) => WR.progress(asStudent(s)) };
 };
 dispatchEvent(new Event('wn-ready'));

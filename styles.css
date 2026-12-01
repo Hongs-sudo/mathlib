@@ -931,3 +931,8 @@ h1 { color: var(--fg); font-weight: 900 }
 .focuscard { border: 2px solid var(--gold); display: flex; flex-direction: column; gap: 6px; align-items: flex-start }
 .focuscard .fhead b { font-size: 16px }
 .focuscard .fbusy { margin: 0; font-weight: 700; color: var(--gold-fg) }
+/* 원장님 PC: 선생님이 기다리는 교재 자동 자르기 알림 */
+.cropbar { position: sticky; top: 0; z-index: 60; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 9px max(16px, 3vw); background: var(--gold-soft); color: var(--gold-fg); border-bottom: 1px solid var(--line, #e2dccd); font-size: 14px }
+.cropbar .cbt { display: flex; flex-direction: column; min-width: 0 }
+.cropbar .cbt span { font-size: 13px; overflow-wrap: anywhere }
+.cropbar .cbb { display: flex; gap: 6px }

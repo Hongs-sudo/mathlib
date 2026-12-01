@@ -39,10 +39,35 @@ export function createWrong(ctx) {
     if (!C.list) {
       const snap = await fs.getDocs(col('catalogBooks'));
       C.list = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((b) => b.title && (b.files || []).some((f) => f.ext === 'pdf'));
+      twinUp(C.list);
     }
     return C.list;
   }
+  // 같은 교재(본책 파일 이름·크기가 같음)가 여러 폴더에 올라가 있으면 하나로 묶음
+  // 대표: 공유 폴더 쪽(이름이 '내 PC'로 시작하지 않는 폴더) → 문항 그림이 이미 있는 쪽 → id 순
+  // 대표가 아닌 쪽은 교재 고르기에서 숨기고, 문항 그림은 서로 같이 씀 (기록은 그대로)
+  function twinUp(list) {
+    const g = new Map();
+    for (const b of list) {
+      const f = fileOf(b, 'q'); if (!f || !f.size) continue;
+      const k = String(f.rel || '').split('/').pop() + '|' + f.size;
+      if (!g.has(k)) g.set(k, []); g.get(k).push(b);
+    }
+    const score = (b) => (/^내\s*PC/.test(fileOf(b, 'q').label || '') ? 0 : 2) + (b.cropsAt ? 1 : 0);
+    g.forEach((arr) => {
+      if (arr.length < 2) return;
+      arr.sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id));
+      arr.forEach((x, i) => { x.twins = arr.filter((y) => y !== x).map((y) => y.id); if (i) x.rep = arr[0].id; });
+    });
+  }
   const bookOf = (id) => C.list?.find((b) => b.id === id);
+  const repOf = (id) => bookOf(id)?.rep || id;
+  const twinsOf = (id) => bookOf(id)?.twins || [];
+  // 문항 그림이 잘려 저장돼 있는지 (대표·같은 교재 중 하나라도)
+  const isReady = (b) => !!(b && (b.cropsAt || (b.twins || []).some((t) => bookOf(t)?.cropsAt)));
+  const readyTag = (b) => (isReady(b) ? '<span class="wtag ok">준비됨</span>' : '<span class="wtag wait">문항 준비 중</span>');
+  // 이 PC에서 교재 파일을 열 수 없음 → 실패가 아니라 '원장님 PC에서 준비'로 넘김
+  const notReady = (m) => Object.assign(new Error(m), { notReady: true });
   const fileOf = (b, kind) => {
     const pdfs = (b.files || []).filter((f) => f.ext === 'pdf');
     if (kind === 'q') return pdfs.find((f) => f.role === '본책' && f.audience !== '교사용') || pdfs.find((f) => f.role === '본책');
@@ -61,10 +86,10 @@ export function createWrong(ctx) {
     const f = fileOf(b, kind); if (!f) return null;
     const k = b.id + kind;
     if (!C.pdf[k]) {
-      roots ||= await F.listRoots();
+      try { roots ||= await F.listRoots(); } catch { throw notReady('이 기기에서는 MYBOX 파일을 열 수 없습니다'); }
       const r = roots.find((x) => x.label === f.label);
-      if (!r) throw new Error(`"${f.label}" 폴더가 이 PC에 연결되어 있지 않습니다. 자료함 → [MYBOX 교재 폴더]에서 연결하세요.`);
-      if ((await F.permission(r)) !== 'granted') throw new Error('MYBOX 폴더 허락이 필요합니다. 자료함 → [MYBOX 교재 폴더]에서 "다시 연결"을 누르세요.');
+      if (!r) throw notReady(`"${f.label}" 폴더가 이 PC에 연결되어 있지 않습니다`);
+      if ((await F.permission(r)) !== 'granted') throw notReady(`"${f.label}" 폴더 허락이 필요합니다`);
       C.pdf[k] = openPdf(await F.openFile(r, f.rel));
     }
     return C.pdf[k];
@@ -94,7 +119,7 @@ export function createWrong(ctx) {
     let list;
     try { list = await Promise.race([catalog(), new Promise((_, rej) => setTimeout(() => rej(new Error('시간이 너무 오래 걸립니다 (인터넷 연결을 확인해 주세요)')), 60000))]); }
     catch (e) { ctx.openModal(`<div class="pad center"><p>교재 목록을 불러오지 못했습니다.<br><small class="muted">${esc(e.message)}</small></p><button class="ghost" data-a="close">닫기</button></div>`); return; }
-    const mine = (student.catalogIds || []).map(bookOf).filter(Boolean);
+    const mine = [...new Set((student.catalogIds || []).map((id) => bookOf(repOf(id))).filter(Boolean))]; // 같은 교재는 대표 한 권으로
     const st = { bid: mine[0]?.id || '', type: '내신대비', picked: {}, solved: new Set(), causes: {}, q: '', fg: defaultGrade(student.grade), fk: '내신대비', sel: new Set() };
 
     const dropBook = async (id) => {
@@ -107,7 +132,7 @@ export function createWrong(ctx) {
     const draw = async () => {
       const b = bookOf(st.bid);
       ctx.openModal(`<div class="wide"><h2>${esc(student.name)} · 오답 입력</h2>
-        <div class="row"><select id="wBook" style="flex:1"><option value="">교재 고르기</option>${mine.map((x) => `<option value="${x.id}" ${x.id === st.bid ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}${b && !mine.includes(b) ? `<option value="${b.id}" selected>${esc(b.title)}</option>` : ''}</select>
+        <div class="row"><select id="wBook" style="flex:1"><option value="">교재 고르기</option>${mine.map((x) => `<option value="${x.id}" ${x.id === st.bid ? 'selected' : ''}>${esc(x.title)}${isReady(x) ? '' : ' (문항 준비 중)'}</option>`).join('')}${b && !mine.includes(b) ? `<option value="${b.id}" selected>${esc(b.title)}</option>` : ''}</select>
           <button class="ghost small" id="wManage" type="button">교재 관리</button>
           <select id="wType" style="width:auto"><option ${st.type === '내신대비' ? 'selected' : ''}>내신대비</option><option ${st.type === '수업' ? 'selected' : ''}>수업</option></select></div>
  <div id="wMine" hidden></div>
@@ -130,14 +155,14 @@ export function createWrong(ctx) {
       const find = () => {
         st.q = document.getElementById('wFind').value.trim(); st.fg = document.getElementById('fG').value; st.fk = document.getElementById('fK').value;
         const q = st.q.replace(/[\s_]+/g, '');
-        const hits = list.filter((x) => (st.fg === '전체 학년' || (x.grade || '').startsWith(st.fg)) && (st.fk === '전체 분류' || x.kind === st.fk || (st.fk === '내신대비' && /내신/.test(x.title)))
+        const hits = list.filter((x) => !x.rep && (st.fg === '전체 학년' || (x.grade || '').startsWith(st.fg)) && (st.fk === '전체 분류' || x.kind === st.fk || (st.fk === '내신대비' && /내신/.test(x.title)))
           && (!q || x.title.replace(/[\s_]+/g, '').includes(q))).sort((a, b) => a.title.localeCompare(b.title, 'ko'));
-        const has = (id) => (student.catalogIds || []).includes(id);
+        const has = (id) => { const own = student.catalogIds || []; return own.includes(id) || twinsOf(id).some((t) => own.includes(t)); };
         const add = hits.filter((x) => !has(x.id));
         const short = (t) => String(t).replace(/^중등\d-\d\s*/, '').replace(/\s*\d+문항$/, '');
         document.getElementById('wFound').innerHTML = `<div class="row between" style="margin:6px 0"><span class="muted small">${hits.length}종${hits.length > 300 ? ' (앞 300종만 표시)' : ''} · 이 학생 교재 ${mine.length}종</span>${add.length ? `<button class="ghost small" id="wAddAll" type="button">보이는 교재 모두 고르기</button>` : ''}</div>
           <p class="muted small" style="margin:0 0 4px">여러 권을 눌러 고른 뒤 아래 <b>[고른 교재 추가]</b>를 누르세요. 검색어를 바꿔도 고른 것은 남습니다. 빼기는 [교재 관리]에서 합니다.</p>
-          <div class="list wpick" style="max-height:220px">${hits.slice(0, 300).map((x) => { const h = has(x.id), on = st.sel.has(x.id); return `<button type="button" data-pick="${x.id}" class="${h ? 'have' : on ? 'on' : ''}" ${h ? 'disabled' : ''}><span class="wcb">${h || on ? '✓' : ''}</span><span class="wtt">${esc(x.title)}${h ? ' <span class="wtag">이미 있음</span>' : ''}</span><span class="muted small">${esc(x.grade || '')} ${esc(x.kind || '')}</span></button>`; }).join('') || '<p class="muted small pad">찾는 교재가 없습니다. 학년·분류를 "전체"로 바꿔 보세요.</p>'}</div>
+          <div class="list wpick" style="max-height:220px">${hits.slice(0, 300).map((x) => { const h = has(x.id), on = st.sel.has(x.id); return `<button type="button" data-pick="${x.id}" class="${h ? 'have' : on ? 'on' : ''}" ${h ? 'disabled' : ''}><span class="wcb">${h || on ? '✓' : ''}</span><span class="wtt">${esc(x.title)}${h ? ' <span class="wtag">이미 있음</span>' : ''} ${readyTag(x)}</span><span class="muted small">${esc(x.grade || '')} ${esc(x.kind || '')}</span></button>`; }).join('') || '<p class="muted small pad">찾는 교재가 없습니다. 학년·분류를 "전체"로 바꿔 보세요.</p>'}</div>
           <div id="wSelBar"></div>`;
         const bar = () => {
           const el = document.getElementById('wSelBar'); if (!el) return;
@@ -245,7 +270,8 @@ export function createWrong(ctx) {
   async function removeBook(student, bid) {
     const has = (student.records || []).some((r) => r.bookId === bid);
     if (!confirm(`"${bookOf(bid)?.title || '이 교재'}"을(를) ${student.name} 학생 교재에서 뺄까요?${has ? '\n입력해 둔 오답 기록과 오답노트는 그대로 남습니다.' : ''}`)) return false;
-    const ids = (student.catalogIds || []).filter((x) => x !== bid);
+    const gone = new Set([bid, ...twinsOf(bid)]);
+    const ids = (student.catalogIds || []).filter((x) => !gone.has(x));
     await saveStudent(student.id, { catalogIds: ids }); student.catalogIds = ids;
     return true;
   }
@@ -257,8 +283,9 @@ export function createWrong(ctx) {
     const books = new Map();
     const streak = {}; // 틀린 뒤 연달아 맞힌 횟수 (같은 구역을 '풀었음'으로 다시 입력했는데 그 번호가 오답에 없으면 맞힘)
     [...(student.records || [])].sort((a, b) => a.at - b.at).forEach((r) => {
-      if (!books.has(r.bookId)) books.set(r.bookId, { bookId: r.bookId, title: r.title, secs: new Map() });
-      const B = books.get(r.bookId);
+      const rid = repOf(r.bookId); // 같은 교재로 묶인 기록은 한 권으로
+      if (!books.has(rid)) books.set(rid, { bookId: rid, title: bookOf(rid)?.title || r.title, secs: new Map() });
+      const B = books.get(rid);
       const now = new Set();
       (r.wrongs || []).forEach((w) => {
         if (!B.secs.has(w.sec)) B.secs.set(w.sec, { sec: w.sec, label: w.label, unit: unitName(w.label), items: new Map() });
@@ -283,9 +310,10 @@ export function createWrong(ctx) {
 
   // ---------- 오답노트 범위 고르기 ----------
   async function noteSetup(student) {
-    const books = collect(student);
-    if (!books.length) return ctx.toast('먼저 오답을 입력하세요.');
     ctx.openModal('<p class="pad center">불러오는 중…</p>');
+    await Promise.race([catalog(), new Promise((r) => setTimeout(r, 30000))]).catch(() => {});
+    const books = collect(student);
+    if (!books.length) { ctx.closeModal(); return ctx.toast('먼저 오답을 입력하세요.'); }
     const scopes = (await fs.getDocs(col('examScopes'))).docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => !x.kind).sort((a, b) => (b.at || 0) - (a.at || 0));
     const st = { redo: false, scope: '', on: new Set() };
     books.forEach((B) => B.secs.forEach((S) => { if (S.items.some((x) => !x.done)) st.on.add(B.bookId + '|' + S.sec); }));
@@ -350,22 +378,29 @@ export function createWrong(ctx) {
     try { roots = await ensureFolders(); } catch (e) { return ctx.toast(e.message); }
     show(0, wrongs.length);
     await catalog();
-    const t0 = Date.now(); const cost = { usd: 0 }; const rows = [];
+    const t0 = Date.now(); const cost = { usd: 0 }; const rows = []; const wait = [];
     for (let i = 0; i < wrongs.length; i++) {
       const w = wrongs[i];
       try { rows.push(await prepItem(w, roots, cost, (m) => { log.push(m); show(i, wrongs.length, `· AI 사용 $${cost.usd.toFixed(2)}`); })); log.push(`✓ ${w.label} ${w.no}번`); }
-      catch (e) { rows.push({ w, err: e.message }); log.push(`✗ ${w.label} ${w.no}번 — ${e.message}`); await queueRetry(w, e.message); }
+      catch (e) {
+        if (e.notReady) { wait.push(w); log.push(`… ${w.label} ${w.no}번 — 원장님 PC에서 준비`); }
+        else { rows.push({ w, err: e.message }); log.push(`✗ ${w.label} ${w.no}번 — ${e.message}`); await queueRetry(w, e.message); }
+      }
       show(i + 1, wrongs.length, `· AI 사용 $${cost.usd.toFixed(2)}`);
     }
     if (cost.usd) await logUsage(cost.usd);
     rows.forEach((x) => { if (!x.err) { x.q = x.it.crop && !x.scan ? 'crop' : 'ai'; x.s = x.it.sol ? 'crop' : x.it.aiSol ? 'ai' : 'ans'; } });
-    if (!rows.some((r) => !r.err)) return review(student, rows, { usd: cost.usd, sec: Math.round((Date.now() - t0) / 1000), scopeName, roots, sheetId: null, opts: {} });
-    const sheet = clean({ id: 's' + Date.now().toString(36), kind: '1차', at: Date.now(), scope: scopeName, count: rows.filter((r) => !r.err).length, books: [...new Set(rows.map((r) => r.w.title))], items: sheetItems(rows), opts: { per: 4, cover: '', sol: true } });
+    const sec = Math.round((Date.now() - t0) / 1000);
+    if (!rows.some((r) => !r.err) && !wait.length) return review(student, rows, { usd: cost.usd, sec, scopeName, roots, sheetId: null, opts: {} });
+    // 준비된 문항으로 먼저 만들고, 원장님 PC에서 준비할 문항은 pending에 두었다가 준비되면 자동으로 채움
+    const pending = wait.map(pendItem);
+    const sheet = clean({ id: 's' + Date.now().toString(36), kind: '1차', at: Date.now(), scope: scopeName, count: rows.filter((r) => !r.err).length, books: [...new Set(rows.map((r) => r.w.title).concat(wait.map((w) => w.title)))], items: sheetItems(rows), pending, opts: { per: 4, cover: '', sol: true } });
     const fresh = (await fs.getDoc(ref('students', student.id))).data() || {};
-    const noted = { ...(fresh.noted || {}) }; rows.filter((r) => !r.err).forEach((x) => { noted[x.w.k || wkey(x.w.bookId, x.w.sec, x.w.no)] = sheet.id; });
+    const noted = { ...(fresh.noted || {}) }; rows.filter((r) => !r.err).map((x) => x.w).concat(wait).forEach((w) => { noted[w.k || wkey(w.bookId, w.sec, w.no)] = sheet.id; });
     await saveStudent(student.id, { sheets: fs.arrayUnion(sheet), noted });
-    review(student, rows, { usd: cost.usd, sec: Math.round((Date.now() - t0) / 1000), scopeName, roots, sheetId: sheet.id, opts: sheet.opts });
+    review(student, rows, { usd: cost.usd, sec, scopeName, roots, sheetId: sheet.id, opts: sheet.opts, wait: pending });
   }
+  const pendItem = (w) => clean({ bookId: w.bookId, title: w.title, sec: w.sec, label: w.label, no: w.no, page: w.page || null, cause: w.cause || null });
 
   // ---------- 만든 오답노트 다시 보기 ----------
   const sheetItems = (rows) => rows.filter((x) => !x.err).map((x) => clean({ bookId: x.w.bookId, title: x.w.title, sec: x.w.sec, label: x.w.label, no: x.w.no, page: x.w.page || x.it.page || null, cause: x.w.cause || null, q: x.q, s: x.s }));
@@ -377,12 +412,12 @@ export function createWrong(ctx) {
   // 저장해 둔 문항 목록 → 문항 은행에서 불러와 확인 화면·출력용 rows로
   async function loadSheet(student, id) {
     const sh = (student.sheets || []).find((x) => x.id === id);
-    if (!sh?.items?.length) throw new Error('문항 목록이 저장되지 않은 오답노트입니다 (이전 버전). 오답노트 만들기에서 "다시 넣기"로 다시 만들어 주세요.');
+    if (!sh?.items?.length && !sh?.pending?.length) throw new Error('문항 목록이 저장되지 않은 오답노트입니다 (이전 버전). 오답노트 만들기에서 "다시 넣기"로 다시 만들어 주세요.');
     const rows = [];
-    for (const w of sh.items) {
+    for (const w of sh.items || []) {
       const snap = await fs.getDoc(ref('bankItems', w.gid || itemId(w.bookId, w.sec, w.no))); // gid: AI 변형 문항
-      if (!snap.exists()) { rows.push({ w, err: '문항 은행에서 찾지 못했습니다' }); continue; }
-      const it = snap.data();
+      const it = snap.exists() ? snap.data() : !w.gid ? await twinItem(w.bookId, w.sec, w.no) : null;
+      if (!it) { rows.push({ w, err: '문항 은행에서 찾지 못했습니다' }); continue; }
       const q = w.q === 'crop' && it.crop ? 'crop' : it.stem ? 'ai' : it.crop ? 'crop' : 'ai';
       const s = w.s === 'crop' && it.sol ? 'crop' : w.s === 'ai' && it.aiSol ? 'ai' : it.sol ? 'crop' : it.aiSol ? 'ai' : 'ans';
       rows.push({ w, it, q, s, title: w.title, scan: !it.crop });
@@ -395,11 +430,14 @@ export function createWrong(ctx) {
     if (!win) return ctx.toast('팝업이 막혀 있습니다. 주소창 오른쪽에서 팝업을 허용해 주세요.');
     win.document.write('<p style="font:15px sans-serif;padding:24px">오답노트 불러오는 중…</p>');
     try {
+      await catalog();
       const { sh, rows } = await loadSheet(student, id);
       const ok = rows.filter((x) => !x.err);
+      if (!ok.length) { win.close(); return ctx.toast('아직 인쇄할 문항이 없습니다 — 원장님 PC에서 준비되면 자동으로 채워집니다'); }
       const o = sh.opts || {};
       await printDoc(buildDoc(student, ok, audience, Number(o.per || 4), o.cover || '', sh.scope || '', o.sol !== false, sh.kind || '1차'), { autoPrint: false, win });
       if (ok.length < rows.length) ctx.toast(`${rows.length - ok.length}문항은 문항 은행에서 찾지 못해 빠졌습니다`);
+      else if ((sh.pending || []).length) ctx.toast(`${sh.pending.length}문항은 아직 원장님 PC에서 준비 중이라 이번 인쇄에서 빠졌습니다`);
     } catch (e) { win.close(); ctx.toast(e.message); }
   }
   async function editSheet(student, id) {
@@ -408,7 +446,7 @@ export function createWrong(ctx) {
       const { sh, rows } = await loadSheet(student, id);
       await catalog();
       let roots = null; try { roots = await F.listRoots(); } catch { /* 아이패드 등 */ }
-      review(student, rows, { usd: 0, sec: 0, scopeName: sh.scope || '', roots, sheetId: sh.id, opts: sh.opts || {}, edit: true });
+      review(student, rows, { usd: 0, sec: 0, scopeName: sh.scope || '', roots, sheetId: sh.id, opts: sh.opts || {}, edit: true, wait: sh.pending || [] });
     } catch (e) { ctx.closeModal(); ctx.toast(e.message); }
   }
   async function deleteSheet(student, id) {
@@ -450,6 +488,7 @@ export function createWrong(ctx) {
     const key = w.sec + '|' + normNo(w.no);
     const r = ref('bankItems', itemId(b.id, w.sec, w.no));
     let d = (await fs.getDoc(r)).data() || {};
+    if (!d.crop && !d.stem) { const t = await twinItem(b.id, w.sec, w.no); if (t) d = { ...t, ...d }; }
     const page = w.page || o.where?.[key] || d.page;
     const up = {};
     if (!d.crop && !isScan(o) && page) {
@@ -477,6 +516,41 @@ export function createWrong(ctx) {
       d.aiSol = await solve(b, d, r, cost);
     }
     return { w, it: d, scan: isScan(o), title: b.title };
+  }
+  // 같은 교재(묶인 교재)에 이미 잘라 둔 문항 그림
+  async function twinItem(bid, sec, no) {
+    for (const t of twinsOf(bid)) {
+      const d = (await fs.getDoc(ref('bankItems', itemId(t, sec, no)))).data();
+      if (d && (d.crop || d.stem)) { const { bookId, source, ...rest } = d; return rest; }
+    }
+    return null;
+  }
+  // 문항 은행에서 바로 쓸 수 있는 문항 (이 교재 → 묶인 교재 순)
+  async function readyItem(w) {
+    const d = (await fs.getDoc(ref('bankItems', itemId(w.bookId, w.sec, w.no)))).data();
+    if (d && (d.crop || d.stem)) return d;
+    return twinItem(w.bookId, w.sec, w.no);
+  }
+  // 준비 중이던 문항 채우기: 원장님 PC에서 잘라 두면 오답노트에 넣음 → 채운 문항 수
+  async function fillPending(student) {
+    const fresh = (await fs.getDoc(ref('students', student.id))).data() || {};
+    const sheets = fresh.sheets || [];
+    if (!sheets.some((x) => (x.pending || []).length)) return 0;
+    await catalog();
+    let n = 0;
+    const out = [];
+    for (const sh of sheets) {
+      if (!(sh.pending || []).length) { out.push(sh); continue; }
+      const items = [...(sh.items || [])], left = [];
+      for (const w of sh.pending) {
+        const it = await readyItem(w).catch(() => null);
+        if (it) { items.push(clean({ ...w, page: w.page || it.page || null, q: it.crop ? 'crop' : 'ai', s: it.sol ? 'crop' : it.aiSol ? 'ai' : 'ans' })); n++; }
+        else left.push(w);
+      }
+      out.push(clean({ ...sh, items, pending: left, count: items.length, books: [...new Set(items.concat(left).map((x) => x.title))], filledAt: left.length < sh.pending.length ? Date.now() : sh.filledAt }));
+    }
+    if (n) await saveStudent(student.id, { sheets: out });
+    return n;
   }
   async function solve(b, d, r, cost) {
     const image = d.crop ? await toJpegBase64(d.crop.img) : null;
@@ -543,6 +617,8 @@ export function createWrong(ctx) {
     rows.forEach((x) => { if (x.err) return; x.q ||= x.it.crop && !x.scan ? 'crop' : 'ai'; x.s ||= x.it.sol ? 'crop' : x.it.aiSol ? 'ai' : 'ans'; });
     const cost = { usd: info.usd };
     const busy = new Set();
+    const wait = info.wait || [];
+    const waitSum = (() => { const m = new Map(); wait.forEach((w) => { const k = `${w.title} · ${shortLabel(w.label)}`; m.set(k, (m.get(k) || []).concat(w.no)); }); return [...m].map(([k, v]) => `${k} ${v.join(', ')}번`).join(' / '); })();
     const qView = (x) => x.q === 'crop' && x.it.crop ? `<img src="${x.it.crop.img}" class="thumb">` : `<div class="ttext">${esc(x.it.stem || '(AI 타이핑 전)')}${x.it.choices ? '<br>' + x.it.choices.map((c, i) => '①②③④⑤'[i] + ' ' + esc(c)).join('  ') : ''}${x.it.figure ? '<br><span class="muted">[그림]</span>' : ''}</div>`;
     const sView = (x) => x.s === 'crop' && x.it.sol ? `<img src="${x.it.sol.img}" class="thumb">` : x.s === 'ai' && x.it.aiSol ? `<div class="ttext">${esc(x.it.aiSol.solution)}${x.it.aiSol.check && x.it.aiSol.check.match === false ? `<br><b style="color:var(--red)">GPT 답 ${esc(x.it.aiSol.check.gptAnswer)} — 확인 필요</b>` : ''}</div>` : '<div class="ttext muted">빠른 정답만 넣습니다</div>';
     const ans = (x) => x.it.answer || x.it.aiSol?.answer || x.it.answerAI || '';
@@ -551,7 +627,8 @@ export function createWrong(ctx) {
       const nAI = ok.filter((x) => x.q === 'ai').length + ok.filter((x) => x.s === 'ai').length;
       ctx.openModal(`<div class="wide"><h2>${esc(student.name)} · 1차 오답노트 ${info.edit ? '고치기' : '문항 확인'}</h2>
         <p class="small muted">문항 ${ok.length}개 · 원본 잘라내기 ${ok.filter((x) => x.q === 'crop').length} · 해설지 ${ok.filter((x) => x.s === 'crop').length} · AI 사용 ${nAI}곳 ($${cost.usd.toFixed(2)})${info.sec ? ` · 걸린 시간 ${info.sec}초` : ''}${info.scopeName ? ' · ' + esc(info.scopeName) : ''}</p>
-        ${bad.length ? `<div class="card" style="background:var(--red-bg)"><div class="row between"><b class="small">빠진 문항 ${bad.length}개 — 원장님 AI 대기 목록에 올려 두었습니다 (MYBOX 폴더를 연결한 뒤 다시 시도할 수 있습니다)</b><button class="primary small" id="rAll">빠진 문항 모두 다시 시도</button></div>${bad.map((x) => `<div class="row between small" style="border-top:1px solid #f0d0cd;padding:4px 0"><span>${esc(x.w.title)} · ${esc(x.w.label)} ${esc(x.w.no)}번 — ${esc(x.err)}</span><button class="ghost small" data-retry="${rows.indexOf(x)}" ${busy.has(x) ? 'disabled' : ''}>${busy.has(x) ? '다시 시도 중…' : '다시 시도'}</button></div>`).join('')}</div>` : ''}
+        ${wait.length ? `<div class="card wwait"><b>${wait.length}문항은 원장님 PC에서 준비 중입니다</b><div class="small">준비되면 이 오답노트에 자동으로 채워지고 학생 화면에 알려 드립니다. 선생님 PC에서는 따로 하실 일이 없습니다.${ok.length ? ' 지금 있는 문항은 바로 인쇄할 수 있습니다.' : ''}</div><div class="small muted" style="margin-top:4px">${esc(waitSum)}</div></div>` : ''}
+        ${bad.length ? `<div class="card" style="background:var(--red-bg)"><div class="row between"><b class="small">빠진 문항 ${bad.length}개 — 원장님 AI 대기 목록에 올려 두었습니다</b><button class="primary small" id="rAll">빠진 문항 모두 다시 시도</button></div>${bad.map((x) => `<div class="row between small" style="border-top:1px solid #f0d0cd;padding:4px 0"><span>${esc(x.w.title)} · ${esc(x.w.label)} ${esc(x.w.no)}번 — ${esc(x.err)}</span><button class="ghost small" data-retry="${rows.indexOf(x)}" ${busy.has(x) ? 'disabled' : ''}>${busy.has(x) ? '다시 시도 중…' : '다시 시도'}</button></div>`).join('')}</div>` : ''}
         <div class="row small" style="margin:6px 0"><span>한꺼번에:</span><button class="ghost small" data-bulk="crop">모두 원본</button><button class="ghost small" data-bulk="scan">흐린 것만 AI 타이핑</button><button class="ghost small" data-bulk="ai">모두 AI 타이핑</button></div>
         <div style="max-height:52vh;overflow:auto">${ok.map((x, n) => { const i = rows.indexOf(x); return `<div class="rv">
           <div class="rvn">${String(n + 1).padStart(2, '0')}</div>
@@ -563,7 +640,7 @@ export function createWrong(ctx) {
         <div class="row" style="margin-top:10px"><label class="small">한 쪽 문항 수</label><select id="nPer" style="width:auto"><option value="2">2문항</option><option value="4" selected>4문항</option><option value="6">6문항</option></select>
           <label class="small">표지</label><select id="nCover" style="width:auto"><option value="">없음</option><option value="classic">클래식</option><option value="insta">인스타 감성</option><option value="premium">프리미엄</option><option value="minimal">미니멀</option></select>
           <label class="small row"><input type="checkbox" id="nSol" checked> 정답 및 해설 쪽 넣기</label></div>
-        <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="ghost" data-a="close">닫기</button><button class="ghost" id="nTeacher">선생님용 (출처 표시)</button><button class="primary" id="nStudent">학생용 미리보기 · 인쇄</button></div></div>`);
+        <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="ghost" data-a="close">닫기</button><button class="ghost" id="nTeacher" ${ok.length ? '' : 'disabled'}>선생님용 (출처 표시)</button><button class="primary" id="nStudent" ${ok.length ? '' : 'disabled'}>${wait.length ? '지금 있는 문항으로 ' : '학생용 '}미리보기 · 인쇄</button></div></div>`);
       const keep = { per: document.getElementById('nPer'), cover: document.getElementById('nCover'), sol: document.getElementById('nSol') };
       Object.entries(prefs).forEach(([k, v]) => { if (keep[k]) keep[k][k === 'sol' ? 'checked' : 'value'] = v; });
       Object.entries(keep).forEach(([k, el]) => el.onchange = () => { prefs[k] = k === 'sol' ? el.checked : el.value; });
@@ -652,6 +729,6 @@ export function createWrong(ctx) {
   const shortLabel = (s) => String(s || '').replace(/\s*-\s*\d+\s*레벨/, '').replace(/^[^/]+\//, '');
 
   const labelsOf = (b) => [...new Set((b?.files || []).map((f) => f.label))];
-  const internals = { outlineOf, openBookPdf, ensureFolders, labelsOf, prepItem, loadSheet, buildDoc, saveStudent, logUsage, aiCall, isScan, itemId, unitName, shortLabel };
-  return { entry, noteSetup, makeNote, removeBook, progress, collect, catalog, bookOf, outlineOf, prepItem, retryItem, printSheet, editSheet, deleteSheet, internals };
+  const internals = { outlineOf, openBookPdf, ensureFolders, labelsOf, prepItem, loadSheet, buildDoc, saveStudent, logUsage, aiCall, isScan, itemId, unitName, shortLabel, fileOf };
+  return { entry, noteSetup, makeNote, removeBook, progress, collect, catalog, bookOf, repOf, twinsOf, isReady, fillPending, outlineOf, prepItem, retryItem, printSheet, editSheet, deleteSheet, internals };
 }
