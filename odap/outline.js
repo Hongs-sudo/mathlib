@@ -97,10 +97,40 @@ export async function readOutline(pdf, onProgress) {
   }
   // 단원 제목이 그림이라 글자로 없는 교재(예: 기출문제 마스터): 쪽 맨 위 줄이 매번 달라 구역이 수십 개로 쪼개짐.
   // 이런 책은 문항 번호가 단원마다 01부터 다시 시작하므로, 번호가 처음으로 돌아가는 곳에서 단원을 나눈다. (11-30, 중1-2 기말대비 C)
+  // 쪽 위 단원 제목이 한 박자 늦게 바뀌는 교재(예: 중2-2 내신대비D — 10쪽부터 '사각형의 성질' 1번인데 제목은 아직 '삼각형의 성질'):
+  // 같은 제목 안에서 번호가 1로 돌아가면 다음 단원이 시작된 것으로 보고 넘김. 이렇게 읽어 문항이 더 많이(겹침 없이) 잡힐 때만 씀.
+  const lag = byHeadLag(raw, sections);
+  if (lag && Object.keys(lag.where).length > Object.keys(where).length) ({ sections, where } = lag);
   const anyHead = raw.some((r) => HEAD.test(r.head));
   const seq = bySequence(raw);
   if (!anyHead && seq.sections.length >= 2 && sections.filter((s) => s.nos.length).length > seq.sections.length * 2) ({ sections, where } = seq);
   return { sections: sections.filter((s) => s.nos.length), where, textPages, pages: pdf.numPages };
+}
+
+function byHeadLag(raw, base) {
+  const order = base.map((s) => s.key);
+  if (order.length < 2) return null;
+  const zero = raw.some((r) => r.nos.some((n) => /^0\d/.test(n)));
+  const len = zero ? (raw.flatMap((r) => r.nos).find((n) => /^0\d/.test(n)) || '00').length : 0;
+  const secs = base.map((s) => ({ key: s.key, label: s.label, pages: [], nos: [] }));
+  const where = {}; let cur = -1, last = 0, moved = 0;
+  for (const r of raw) {
+    const hi = order.indexOf(normKey(r.head) || 'p' + r.p);
+    if (hi > cur) { cur = hi; last = 0; }
+    for (const no of r.nos) {
+      if (len && no.length !== len) continue;
+      const n = parseInt(no, 10);
+      if (n === 1 && last > 1 && cur + 1 < secs.length) { cur++; last = 0; moved++; }
+      const sc = secs[cur]; if (!sc) continue;
+      const k = sc.key + '|' + normNo(no);
+      if (k in where) continue;
+      where[k] = r.p; sc.nos.push(no); if (!sc.pages.includes(r.p)) sc.pages.push(r.p);
+      last = Math.max(last, n);
+    }
+  }
+  if (!moved) return null;
+  secs.forEach((sc) => sc.nos.sort((a, b) => parseInt(a, 10) - parseInt(b, 10)));
+  return { sections: secs, where };
 }
 
 // 번호 순서로 단원 나누기: 번호가 1(또는 01)로 돌아가면 새 단원. 제목은 그 단원 쪽들의 '1.3 작도와 합동' 같은 줄에서, 없으면 'n단원'.
