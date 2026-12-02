@@ -157,7 +157,7 @@ export async function readAnswerBook(pdf, keys = []) {
   const plain = keys.length > 0 && keys.every((k) => /^(\d+(\.\d+)+[^/]*|\d+단원.*)$/.test(k) && !/회차/.test(k));
   const JUNK = /\d+(?:\.\d+)+\s*[^\d\n]*?\s*\d+\s*회차(?:\s*-\s*\d+\s*레벨)?/g;
   const tidy = (t) => (plain ? t.replace(/[\u0000-\u001f]/g, ' ').replace(JUNK, ' ').replace(/\s+/g, ' ').trim() : t);
-  const headOf = (t) => { if (plain) { const k = normKey(cleanLabel(t)); return known.has(k) ? k : null; } const m = t.match(HEAD); if (m) return normKey(m[0]); const k = normKey(cleanLabel(t)); if (known.has(k)) return k; if (/^\S+\/\S/.test(t) && !/\d\s*\/\s*\d/.test(t)) return k; return null; };
+  const headOf = (t) => { if (plain) { const k = normKey(cleanLabel(t)); if (known.has(k)) return k; const k2 = k.replace(/^[^/]+\//, ''); return known.has(k2) ? k2 : null; } const m = t.match(HEAD); if (m) return normKey(m[0]); const k = normKey(cleanLabel(t)); if (known.has(k)) return k; if (/^\S+\/\S/.test(t) && !/\d\s*\/\s*\d/.test(t)) return k; return null; };
   const quick = {}, detail = {}, sol = {};
   let secQ = null, secD = null, open = null;
   const close = () => { if (open && open.segs.length) sol[open.k] = open.segs; open = null; };
@@ -230,4 +230,22 @@ function parsePairs(toks) {
     i = j;
   }
   return res;
+}
+
+// 해설지 단원 이름 앞에 '고난도/'·'시험지/' 같은 머리말이 붙어 문제집 단원과 이름이 어긋난 교재:
+// 머리말을 뺀 이름이 문제집 단원과 같으면 그 이름으로도 찾을 수 있게 (저장된 것은 그대로, 읽은 뒤 메모리에서만)
+export function alignKeys(o) {
+  if (!o || o._aligned) return o;
+  const secs = new Set((o.sections || []).map((s) => s.key));
+  for (const f of ['ans', 'sol']) {
+    const m = o[f]; if (!m) continue;
+    for (const k of Object.keys(m)) {
+      const j = k.lastIndexOf('|'), sec = k.slice(0, j);
+      if (secs.has(sec)) continue;
+      const bare = sec.replace(/^[^/]+\//, '');
+      if (bare !== sec && secs.has(bare) && !(bare + k.slice(j) in m)) m[bare + k.slice(j)] = m[k];
+    }
+  }
+  Object.defineProperty(o, '_aligned', { value: true, enumerable: false });
+  return o;
 }

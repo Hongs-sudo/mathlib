@@ -5,7 +5,7 @@
 // - 문항 위치·정답은 PDF 글자층에서 읽고(무료), 문항 재타이핑만 AI를 씁니다. 한 번 타이핑한 쪽은 문항 은행에 저장돼 다시 쓰지 않습니다.
 import * as F from './folders.js';
 import { openPdf, localDay } from './analysis.js';
-import { readOutline, readAnswerBook, normNo } from './outline.js?v=2';
+import { readOutline, readAnswerBook, normNo, alignKeys } from './outline.js?v=3';
 import { cropProblem, cropRegions, toJpegBase64, pageJpegBase64 } from './crop.js';
 import { printDoc } from './print/print.js';
 
@@ -97,7 +97,7 @@ export function createWrong(ctx) {
 
   // 교재 구역(단원·회차)과 정답: 처음 한 번만 읽고 저장
   async function outlineOf(b, roots, onProgress) {
-    if (b.outline?.v === 2) return b.outline;
+    if (b.outline?.v === 2) return alignKeys(b.outline);
     const pdf = await openBookPdf(b, 'q', roots);
     if (!pdf) throw new Error('이 교재의 문제 PDF를 찾지 못했습니다.');
     const o = await readOutline(pdf, onProgress);

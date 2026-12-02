@@ -43,7 +43,7 @@ window.SudoPractice = function (H) {
         const j = k.lastIndexOf('|'); const sec = k.slice(0, j), no = k.slice(j + 1);
         const u = String((b.secUnits || {})[sec] || '').replace(/\?$/, ''); if (!u) return;
         const lv = +((String(lab[sec] || '').match(/(\d)\s*레벨/) || [])[1] || 0);
-        out.push({ key: `b|${b.id}|${sec}|${no}`, kind: 'book', bookId: b.id.slice(3), title: b.title, sec, secLabel: lab[sec] || sec, no, unit: u, diff: lv ? Math.min(3, Math.max(1, lv - 1)) : 2, ans: (b.outline.ans || {})[k] || '', label: `${b.title} · ${shortLab(lab[sec])} ${no}번` });
+        out.push({ key: `b|${b.id}|${sec}|${no}`, kind: 'book', bookId: b.id.slice(3), title: b.title, sec, secLabel: lab[sec] || sec, no, unit: u, diff: lv ? Math.min(3, Math.max(1, lv - 1)) : 2, ans: (b.outline.ans || {})[k] || Object.entries(b.outline.ans || {}).find(([x]) => x.replace(/^[^/|]+\//, '') === k)?.[1] || '', label: `${b.title} · ${shortLab(lab[sec])} ${no}번` });
       });
     });
     // 자료실(학원 교재 · 학교 프린트) 문항 — 자료실에서 분석한 것, 문항 그림은 img에
