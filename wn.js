@@ -5,7 +5,7 @@
 //   examScopes → scopes   aiUsage → meta/wnUsage
 // 권한: 선생님은 자기 학생만(Firestore 규칙). AI(재타이핑·풀이·유사문항)는 [AI 연결] 뒤 버튼을 누를 때만.
 //   선생님 AI: 오답노트 Worker 허용 목록이 필요 — 선생님이 [AI 연결]하면 참여 신청이 올라가고, 원장님이 앱을 열 때 자동 허용(선생님 관리에 등록된 이메일만).
-import { createWrong } from './odap/wrong.js?v=10';
+import { createWrong } from './odap/wrong.js?v=11';
 import { createSimilar } from './odap/similar.js?v=4';
 import * as F from './odap/folders.js';
 import { printDoc } from './odap/print/print.js';
@@ -336,8 +336,8 @@ window.SudoWN = function (H) {
     const kick = set.kind === '테스트' ? 'TEST · 테스트지' : 'PRACTICE · 추천 문제지';
     const PO = set.print || {};   // 문제 제작소 모의고사: 제목·머리말을 따로
     const kick2 = PO.kick || kick;
-    const doc = { meta: { title: PO.title || `${student.name} ${set.kind === '테스트' ? '테스트지' : '추천 문제지'}`, kick: kick2, grade: student.grade || '', footer: PO.footer || `${student.name} · ${set.kind === '테스트' ? '테스트지' : '추천 문제지'} · ${date}`, audience },
-      sections: [{ type: 'sheet', chip: PO.chip || (set.kind === '테스트' ? '테스트' : '추천'), kick: kick2, title: set.title || (set.kind === '테스트' ? '테스트지' : '추천 문제지'), unit: PO.unit || `${student.name} · ${date} · ${rows.length}문항`, perPage: Number(set.per || 4), items: rows.map((r) => r.q) },
+    const doc = { meta: { title: PO.title || `${student.name} ${set.kind === '테스트' ? '테스트지' : '추천 문제지'}`, kick: kick2, grade: student.grade || '', student: student.name || '', school: student.school || '', footer: PO.footer || `${student.name} · ${set.kind === '테스트' ? '테스트지' : '추천 문제지'} · ${date}`, audience },
+      sections: [{ type: 'sheet', chip: PO.chip || (set.kind === '테스트' ? '테스트' : '추천'), kick: kick2, title: set.title || (set.kind === '테스트' ? '테스트지' : '추천 문제지'), unit: PO.unit || `${date} · ${rows.length}문항`, perPage: Number(set.per || 4), items: rows.map((r) => r.q) },
         { type: 'answers', groups: [{ title: set.title || '', nos: rows.map((r) => r.q.no), rows: [{ label: '정답', vals: rows.map((r) => r.ans || '해설 참고') }] }] }] };
     const sols = rows.filter((r) => r.sol).map((r) => ({ no: r.q.no, answer: r.ans, tag: r.q.tag, text: r.sol }));
     if (sols.length) doc.sections.push({ type: 'solutions', items: sols });

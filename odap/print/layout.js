@@ -30,9 +30,13 @@ window.__layout = function () {
   const PT = 96 / 72;
   function makePage(d) {
     const t = fitText(d.title, 17 * PT, 700, mm(210 - 28 - 39.2 - 6));
-    const u = fitText(d.unit, 8.5 * PT, 400, mm(76), [' · ', ' ']);
+    // 학생이 정해진 인쇄물이면 학교 · 이름을 밑줄 위에 채운다 (없으면 빈 밑줄). 긴 이름은 글자를 줄여 30mm · 23mm 안에 맞춘다.
+    const fill = (v, w) => { if (!v) return '<u></u>'; const f = fitText(v, 8.5 * PT, 700, mm(w), []); return `<u class="f" style="font-size:${f.px.toFixed(1)}px">${f.html}</u>`; };
+    const sc = String(meta.school || '').trim(), sn = String(meta.student || '').trim();
+    const extra = d.nowho || !sc ? 0 : Math.max(0, Math.min(textW(sc, `700 ${8.5 * PT}px "Noto Sans KR", sans-serif`), mm(30)) + mm(3) - mm(26));
+    const u = fitText(d.unit, 8.5 * PT, 400, mm(76) - extra, [' · ', ' ']);
     return el(`<div class="page"><div class="hd"><div><div class="kick">${esc(d.kick)}</div><h1 style="font-size:${t.px.toFixed(1)}px${t.two ? ';line-height:1.22' : ''}">${t.html}</h1></div><img class="logo" src="${LOGO}"></div>
-      <div class="bar"><span class="chip">${esc(d.chip)}</span><span class="unit" style="font-size:${u.px.toFixed(1)}px;line-height:1.3">${u.html}</span>${d.nowho ? '' : `<span class="who"><span>${esc(/^\d+$/.test(String(meta.grade || '')) ? meta.grade + '학년' : (meta.grade || ''))}</span><span>학교 <u></u></span><span>이름 <u></u></span></span>`}</div>
+      <div class="bar"><span class="chip">${esc(d.chip)}</span><span class="unit" style="font-size:${u.px.toFixed(1)}px;line-height:1.3">${u.html}</span>${d.nowho ? '' : `<span class="who"><span>${esc(/^\d+$/.test(String(meta.grade || '')) ? meta.grade + '학년' : (meta.grade || ''))}</span><span>학교 ${fill(sc, 30)}</span><span>이름 ${fill(sn, 23)}</span></span>`}</div>
       <div class="body"></div><div class="ft"><span>${esc((meta.footer || '') + (d.chip ? ' · ' + d.chip : ''))}</span><span class="pg"></span><img src="${LOGO}"></div></div>`);
   }
 

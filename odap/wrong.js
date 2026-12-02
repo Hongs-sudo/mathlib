@@ -720,7 +720,7 @@ export function createWrong(ctx) {
         return x.q === 'crop' && it.crop ? { ...base, stem: '', figure: { img: it.crop.img, w: it.crop.w, h: it.crop.h, crop: true } }
           : { ...base, stem: it.stem, choices: it.choices, box: it.box, figure: it.figure, pts: it.pts };
       });
-      sections.push({ type: 'sheet', chip: kind === '1차' ? '1차 오답' : kind, kick: KK, title: kind === '1차' ? g.title : `${kind} 유사문항`, unit: `${student.name} · ${scopeName ? scopeName + ' · ' : ''}${date} · ${items.length}문항`, perPage, items });
+      sections.push({ type: 'sheet', chip: kind === '1차' ? '1차 오답' : kind, kick: KK, title: kind === '1차' ? g.title : `${kind} 유사문항`, unit: `${scopeName ? scopeName + ' · ' : ''}${date} · ${items.length}문항`, perPage, items });
       groups.push({ title: g.title, nos: items.map((it) => it.no), rows: [{ label: '정답', vals: g.xs.map((x) => x.it.answer || x.it.aiSol?.answer || x.it.answerAI || '해설 참고') }] });
       g.xs.forEach((x) => {
         const answer = x.it.answer || x.it.aiSol?.answer || x.it.answerAI || '';
@@ -730,7 +730,7 @@ export function createWrong(ctx) {
     }
     sections.push({ type: 'answers', groups });
     if (withSol && sols.length) sections.push({ type: 'solutions', items: sols });
-    return { meta: { title: `${student.name} ${KL}`, kick: KK, grade: student.grade || '', footer: `${student.name} · ${KL}`, audience }, sections };
+    return { meta: { title: `${student.name} ${KL}`, kick: KK, grade: student.grade || '', student: student.name || '', school: student.school || '', footer: `${student.name} · ${KL}`, audience }, sections };
   }
   const shortLabel = (s) => String(s || '').replace(/\s*-\s*\d+\s*레벨/, '').replace(/^[^/]+\//, '');
 
