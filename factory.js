@@ -365,7 +365,7 @@ window.SudoFactory = function (H) {
   function done(main, k, doc, head) {
     const r = Math.min(3, Math.max(1, F.round)), round = doc.rounds[r - 1];
     const edit = canEdit(doc);
-    const studs = Object.values(D.students || {}).filter(s => s.school === doc.school && +s.grade === +doc.grade);
+    const studs = Object.values(D.students || {}).filter(s => (!s.status || s.status === '재원') && s.school === doc.school && +s.grade === +doc.grade);
     const flags = [doc.empty ? `빈자리 ${doc.empty}` : '', doc.unchecked ? `AI 정답 확인 필요 ${doc.unchecked}` : ''].filter(Boolean).join(' · ');
     main.innerHTML = head(`${esc(doc.byName || doc.by)} ${md(doc.doneAt || doc.at)} 만듦 · ${round.items.length}문항 × 3회 · AI $${(doc.usd || 0).toFixed(2)}${doc.bp && doc.bp.base ? ` · 틀 ${esc(doc.school)} ${esc(doc.bp.base)}` : ''}`) + `
       ${doc.note ? `<div class="callout">${esc(doc.note)}</div>` : ''}${flags ? `<div class="callout">${esc(flags)} — ${edit ? '표에서 [바꾸기]로 고쳐 주세요' : '만든 선생님이나 원장님이 고칠 수 있습니다'}.</div>` : ''}

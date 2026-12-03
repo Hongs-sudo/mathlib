@@ -60,7 +60,7 @@ window.SudoQueue = function (H) {
     const src = H.src ? await H.src.load() : [];
     if (!Q.up && H.sch) { try { Q.up = (await H.sch.upcoming()).up; } catch (_) { Q.up = []; } }
     const rows = [];
-    const studentBooks = new Set(Object.values(D.students || {}).flatMap(s => ((s.odap || {}).books || [])));
+    const studentBooks = new Set(Object.values(D.students || {}).filter(s => !s.status || s.status === '재원').flatMap(s => ((s.odap || {}).books || [])));
     const sem = semNow();
     // 0순위 (11-28 원장님 요청): 이번 2학기 기말대비 교재 (중1·중2) — 교재 세트 이름에 '기말'이 들어간 세트 + 제목이 '중1-2/중2-2 … 기말'인 교재
     if (!Q.sets) { try { const d = await firebase.firestore().collection('meta').doc('odapSets').get(); Q.sets = (d.exists && d.data().sets) || []; } catch (_) { Q.sets = []; } }

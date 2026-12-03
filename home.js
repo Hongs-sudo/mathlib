@@ -9,7 +9,7 @@ window.SudoHome = function (H) {
 
   function todo() {
     const out = [];
-    const studs = Object.values(D.students || {});
+    const studs = Object.values(D.students || {}).filter(s => !s.status || s.status === '재원'); // 휴회·졸업 학생 빼고
     // 교재 오답: 1주일 넘게 입력이 없는 학생 (교재가 있는 학생만)
     const quiet = studs.map(s => { const o = s.odap || {}; const last = Math.max(0, ...(o.records || []).map(r => r.at || 0)); return { s, last, books: (o.books || []).length }; })
       .filter(x => x.books && Date.now() - x.last > 7 * day).sort((a, b) => a.last - b.last);
@@ -31,7 +31,7 @@ window.SudoHome = function (H) {
   async function render() {
     const main = $('#main');
     const now = new Date();
-    const studs = Object.values(D.students || {});
+    const studs = Object.values(D.students || {}).filter(s => !s.status || s.status === '재원'); // 휴회·졸업 학생 빼고
     const T = todo();
     if (staffAll && H.queue) { try { const U = await H.queue.urgent(); T.unshift(...U); } catch (_) {} }
     if (H.prep) { try { T.unshift(...await H.prep.homeTodos()); } catch (_) {} }

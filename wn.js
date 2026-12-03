@@ -393,7 +393,8 @@ window.SudoWN = function (H) {
       const e = need.get(rid) || { b, n: 0, who: new Set() }; e.n += n; if (who) e.who.add(who); need.set(rid, e);
     };
     ss.docs.forEach((d) => {
-      const x = d.data(), o = x.odap || {}, who = names[String(x.owner || '').toLowerCase()] || '';
+      const x = d.data(); if (x.status && x.status !== '재원') return; // 휴회·졸업 학생 빼고
+      const o = x.odap || {}, who = names[String(x.owner || '').toLowerCase()] || '';
       (o.sheets || []).forEach((sh) => (sh.pending || []).forEach((w) => add(w.bookId, who, 1)));
       (o.records || []).filter((r) => (r.at || 0) > since).forEach((r) => add(r.bookId, who, 0));
     });

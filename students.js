@@ -3,15 +3,20 @@ window.SudoStudents = function (H) {
   const { D, ctx, byId, esc, toast, $, $$, DIFF, short } = H;
   D.students = D.students || {}; D.results = D.results || {};
   const store = { get(k, d) { try { const v = localStorage.getItem('mathlib.' + k); return v ? JSON.parse(v) : d; } catch (_) { return d; } }, set(k, v) { try { localStorage.setItem('mathlib.' + k, JSON.stringify(v)); } catch (_) {} } };
-  const S = Object.assign({ school: '', grade: '', q: '', sel: null, exam: null, pickOn: false, avgOn: true, tab: 'book', own: '', by: 'owner' }, store.get('students', {}));
+  const S = Object.assign({ school: '', grade: '', q: '', sel: null, exam: null, pickOn: false, avgOn: true, tab: 'book', own: '', by: 'owner', off: false }, store.get('students', {}));
   S.form = null; S.pickFor = null; S.work = null;
-  const keep = () => store.set('students', { school: S.school, grade: S.grade, sel: S.sel, pickOn: S.pickOn, avgOn: S.avgOn, tab: S.tab, own: S.own, by: S.by });
+  const keep = () => store.set('students', { school: S.school, grade: S.grade, sel: S.sel, pickOn: S.pickOn, avgOn: S.avgOn, tab: S.tab, own: S.own, by: S.by, off: S.off });
   const PICKS = ['①', '②', '③', '④', '⑤'];
   const now = () => new Date().toISOString();
   const order = (a, b) => b.y - a.y || b.g - a.g || b.t - a.t || (b.x === '기말') - (a.x === '기말');
   const label = e => `${e.s} ${e.y} ${e.g}학년 ${e.t}학기 ${e.x}`;
   const rid = (sid, eid) => `${sid}_${eid}`;
   const studs = () => Object.values(D.students).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+  // 학생 상태: 재원 · 휴회 · 졸업 (휴회·졸업은 목록에서 빼고 기록은 그대로 둠)
+  const STATUS = ['재원', '휴회', '졸업'];
+  const stOf = s => (s && STATUS.includes(s.status) ? s.status : '재원');
+  const isOn = s => stOf(s) === '재원';
+  const md = iso => { const d = new Date(iso); return isNaN(d) ? '' : `${d.getMonth() + 1}. ${d.getDate()}.`; };
   const resultsOf = sid => Object.values(D.results).filter(r => r.student === sid);
   const examsFor = st => D.exams.filter(e => e.an && e.s === st.school).sort(order);
   // 같은 시험을 넣은 학원생 평균
@@ -56,7 +61,8 @@ window.SudoStudents = function (H) {
     const rs = resultsOf(s.id).map(r => ({ r, e: byId[r.exam] })).filter(o => o.e && o.e.an).sort((a, b) => order(a.e, b.e));
     const last = rs[0];
     const nrec = ((s.odap && s.odap.records) || []).length;
-    return `<button type="button" class="srow ${s.id === S.sel ? 'on' : ''}" data-st="${esc(s.id)}"><b>${esc(s.name)}</b><small>${esc(short(s.school))}중 ${s.grade}학년${s.cls ? ' · ' + esc(s.cls) : ''}${last ? ` · ${last.e.g}-${last.e.t} ${last.e.x} ${window.SudoReport.studentCalc(last.e, last.r).score}점` : ''}</small>
+    const off = !isOn(s);
+    return `<button type="button" class="srow ${s.id === S.sel ? 'on' : ''} ${off ? 'off' : ''}" data-st="${esc(s.id)}"><b>${esc(s.name)}${off ? ` <span class="pill stoff">${esc(stOf(s))}${s.statusAt ? ' ' + esc(md(s.statusAt)) + '~' : ''}</span>` : ''}</b><small>${esc(short(s.school))}중 ${s.grade}학년${s.cls ? ' · ' + esc(s.cls) : ''}${last ? ` · ${last.e.g}-${last.e.t} ${last.e.x} ${window.SudoReport.studentCalc(last.e, last.r).score}점` : ''}</small>
       <span class="spills"><span class="pill ${last ? 'ok' : 'mute'}" title="학교 시험의 틀린 번호를 넣으면 학생 분석지를 만들 수 있습니다">${last ? `시험 ${rs.length}개` : '시험 결과 없음'}</span><span class="pill ${nrec ? 'ok' : 'gold'}" title="교재 오답 입력 횟수">${nrec ? `교재 오답 ${nrec}번 입력` : '교재 오답 없음'}</span></span></button>`;
   }
   function groupsHtml(list, all) {
@@ -70,13 +76,14 @@ window.SudoStudents = function (H) {
 
   // ---------- 화면 ----------
   function render() {
-    const all = studs();
+    const every = studs();
+    const all = every.filter(isOn), offs = every.filter(s => !isOn(s));
     if (seeAll() && !S.mem && ctx && ctx.me && (ctx.me.role === 'owner' || ctx.me.role === 'co')) ownOpts('');   // 선생님 이름 불러오기
     const schools = [...new Set(all.map(s => s.school))].sort((a, b) => a.localeCompare(b, 'ko'));
     const qq = (S.q || '').replace(/\s+/g, '');
     // 이름으로 찾을 때는 학교·학년 조건과 상관없이 모든 학생에서 찾는다
     const ownOk = s => !seeAll() || !S.own || (S.own === '-' ? !s.owner : s.owner === S.own);
-    const list = qq ? all.filter(s => String(s.name).replace(/\s+/g, '').includes(qq)) : all.filter(s => ownOk(s) && (!S.school || s.school === S.school) && (!S.grade || String(s.grade) === String(S.grade)));
+    const list = qq ? every.filter(s => String(s.name).replace(/\s+/g, '').includes(qq)) : all.filter(s => ownOk(s) && (!S.school || s.school === S.school) && (!S.grade || String(s.grade) === String(S.grade)));
     const qNote = qq && (S.school || S.grade) ? `<p class="dl">이름으로 찾을 때는 학교·학년 조건과 상관없이 모든 학생에서 찾습니다.</p>` : '';
     if (S.sel && !D.students[S.sel]) S.sel = null;
     const st = S.sel ? D.students[S.sel] : null;
@@ -92,6 +99,8 @@ window.SudoStudents = function (H) {
           <input type="search" id="stQ" class="bigsearch" placeholder="이름으로 찾기 (모든 학교에서)" value="${esc(S.q)}" aria-label="학생 찾기">${qNote}
           <div class="slist">${list.length ? groupsHtml(list, all) : ''
             || `<div class="empty">${all.length ? '조건에 맞는 학생이 없습니다.' : '아직 등록한 학생이 없습니다. 오른쪽 위 ‘학생 등록’을 눌러 주세요.'}</div>`}</div>
+          ${!qq && offs.length ? `<button type="button" class="linkbtn stoffbtn" id="stOff">${S.off ? '쉬는 학생 접기' : `쉬는 학생 ${offs.length}명 보기 (휴회 ${offs.filter(s => stOf(s) === '휴회').length} · 졸업 ${offs.filter(s => stOf(s) === '졸업').length})`}</button>
+            ${S.off ? `<div class="slist offlist">${['휴회', '졸업'].map(k => { const xs = offs.filter(s => stOf(s) === k && ownOk(s)); return xs.length ? `<div class="sgh"><span>${k}</span><small>${xs.length}명</small></div>${xs.map(rowHtml).join('')}` : ''; }).join('')}</div>` : ''}` : ''}
           <p class="dl">${ctx && ctx.me && ctx.me.role === 'teacher' ? '선생님이 등록한 학생만 보입니다.' : '원장님·관리자는 모든 학생을, 선생님은 본인이 등록한 학생만 봅니다.'}</p>
         </section>
         <section class="card" aria-label="학생 기록">${S.form ? formHtml() : st ? tabsHtml(st) + (S.tab === 'book' && H.WN && H.WN() ? '<div id="wnBox"><p class="dl">교재 오답을 불러오는 중…</p></div>' : S.tab === 'prac' && H.PR ? '<div id="prBox"></div>' : entryHtml(st)) : '<div class="empty">왼쪽에서 학생을 고르면 교재 오답과 시험 결과를 넣을 수 있습니다.</div>'}</section>
@@ -132,8 +141,10 @@ window.SudoStudents = function (H) {
           <label class="sel"><span>학년</span><select id="fGrade">${[1, 2, 3].map(g => `<option value="${g}" ${+f.grade === g ? 'selected' : ''}>${g}학년</option>`).join('')}</select></label></div>
         <div class="row2"><label class="sel"><span>반 <small>선택</small></span><input id="fCls" value="${esc(f.cls || '')}" placeholder="예: 화목 A반"></label>
           <label class="sel"><span>담당 선생님 <small>선택</small></span><input id="fTeacher" value="${esc(f.teacher || '')}" placeholder="예: 홍길동"></label></div>
+        ${f.id ? `<label class="sel"><span>상태 <small>휴회·졸업은 목록에서 빠지고 기록은 그대로 남습니다</small></span><select id="fStatus">${STATUS.map(x => `<option ${stOf(f) === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>` : ''}
         ${f.id && canOwn() ? `<label class="sel"><span>담당 계정 <small>이 학생이 보이는 선생님</small></span><select id="fOwner">${ownOpts(f.owner)}</select></label>` : ''}
-        <div class="row2"><button type="button" class="btn" id="fSave">${f.id ? '저장' : '등록'}</button>${f.id ? '<button type="button" class="btn ghost danger" id="fDel">학생 지우기</button>' : ''}</div></div>`;
+        <div class="row2"><button type="button" class="btn" id="fSave">${f.id ? '저장' : '등록'}</button>${f.id && !isOn(f) ? '<button type="button" class="btn ghost danger" id="fDel">학생 지우기</button>' : ''}</div>
+        ${f.id && isOn(f) ? '<p class="dl">학생 지우기는 상태가 휴회·졸업인 학생에게만 보입니다. 지우면 시험 결과·오답 기록까지 모두 사라집니다.</p>' : ''}</div>`;
   }
   function work(st, e) {
     const id = rid(st.id, e.id);
@@ -182,6 +193,7 @@ window.SudoStudents = function (H) {
     $('#stSchool').onchange = ev => { S.school = ev.target.value; keep(); render(); };
     $('#stGrade').onchange = ev => { S.grade = ev.target.value; keep(); render(); };
     const sb = $('#stBy'); if (sb) sb.onchange = ev => { S.by = ev.target.value; keep(); render(); };
+    const so = $('#stOff'); if (so) so.onclick = () => { S.off = !S.off; keep(); render(); };
     $$('[data-own]').forEach(c => c.onclick = () => { S.own = S.own === c.dataset.own ? '' : c.dataset.own; keep(); render(); });
     let t; $('#stQ').oninput = ev => { clearTimeout(t); t = setTimeout(() => { S.q = ev.target.value; render(); const n = $('#stQ'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
     $$('[data-st]').forEach(b => b.onclick = () => { S.sel = b.dataset.st; S.form = null; S.exam = null; S.work = null; S.pickFor = null; keep(); render(); });
@@ -250,6 +262,8 @@ window.SudoStudents = function (H) {
           const id = f.id || ('s' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
           const fo = $('#fOwner'), newOwner = fo ? fo.value : '';
           const doc = { name, school: f.school, grade: f.grade, cls: f.cls || '', teacher: f.teacher || '', addedAt: f.addedAt || now(), editedAt: now(), owner: newOwner || f.owner || (ctx && ctx.me ? ctx.me.email : '') };
+          const fs2 = $('#fStatus');
+          if (f.id && fs2) { const v = fs2.value; doc.status = v; doc.statusAt = v !== stOf(f) ? now() : (f.statusAt || ''); }
           if (newOwner && f.owner && newOwner !== f.owner) {
             const m = (S.mem || []).find(x => x.email === newOwner); if (!f.teacher || f.teacher === '원장' || (S.mem || []).some(x => x.name === f.teacher)) doc.teacher = m ? m.name : '원장';
             if (ctx) await ctx.saveStudent(id, doc);

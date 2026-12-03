@@ -57,7 +57,7 @@ window.SudoPrep = function (H) {
     }
     const PR = H.PR; const pool = PR ? await PR.pool() : [];
     const cnt = k => { const a = pool.filter(c => c.unit === k && ((c.kind !== 'exam' && c.kind !== 'print') || !c.school || c.school === p.sc.name)); return { b: a.filter(c => c.kind === 'book' || c.kind === 'mat').length, pr: a.filter(c => c.kind === 'print').length, x: a.filter(c => c.kind === 'exam').length, a: a.filter(c => c.kind === 'ai').length }; };
-    const studs = Object.values(D.students || {}).filter(s => s.school === p.sc.name && +s.grade === T.g);
+    const studs = Object.values(D.students || {}).filter(s => (!s.status || s.status === '재원') && s.school === p.sc.name && +s.grade === T.g);
     const sel = [...T.units]; const tot = sel.reduce((a, k) => { const c = cnt(k); return { b: a.b + c.b, pr: a.pr + c.pr, x: a.x + c.x, a: a.a + c.a }; }, { b: 0, pr: 0, x: 0, a: 0 });
     box.innerHTML = `<div class="row2"><label class="sel" style="flex:2"><span>시험</span><select id="rEv">${up.map((q, k) => `<option value="${k}" ${k === T.ev ? 'selected' : ''}>${q.dday <= 0 ? '시험 중' : 'D-' + q.dday} · ${esc(q.sc.name)} ${esc(q.label)} (${esc(q.range)})</option>`).join('')}</select></label>
         <label class="sel"><span>학년</span><select id="rG">${gs.map(g => `<option value="${g}" ${g === T.g ? 'selected' : ''}>${g}학년</option>`).join('')}</select></label></div>
@@ -104,7 +104,7 @@ window.SudoPrep = function (H) {
     const e = byId[T.exam];
     let sets = [];
     try { const s = await mine(fdb().collection('sets')).get(); sets = s.docs.map(d => d.data()); } catch (err) { box.innerHTML = `<div class="callout">문제지 기록을 못 읽었습니다 (Firebase 규칙 sets 필요): ${esc(err.message)}</div>`; return; }
-    const studs = Object.values(D.students || {}).filter(s => e && s.school === e.s && +s.grade === +e.g);
+    const studs = Object.values(D.students || {}).filter(s => (!s.status || s.status === '재원') && e && s.school === e.s && +s.grade === +e.g);
     const sids = new Set(studs.map(s => s.id));
     const used = sets.filter(s => sids.has(s.sid)).flatMap(s => (s.items || []).map(x => Object.assign({ setTitle: s.title, setAt: s.at }, x)));
     let ranges = []; try { const r = await fdb().collection('scopes').where('src', '==', 'range').get(); ranges = r.docs.map(d => d.data()).filter(r => e && r.school === e.s && +r.grade === +e.g && +r.sem === +e.t); } catch (_) {}
@@ -174,7 +174,7 @@ window.SudoPrep = function (H) {
     const out = [];
     try { const L = await openHw(); const late = L.filter(x => x.hw.due < todayS()); if (late.length) out.push({ t: `마감 지난 숙제 ${late.length}개`, d: late.slice(0, 4).map(x => `${x.sname} (${x.hw.due.slice(5).replace('-', '/')})`).join(' · '), go: '#prep' }); } catch (_) {}
     // 오답 재도전: 교재 오답을 넣은 지 3·7·14일 되는 학생
-    const due = Object.values(D.students || {}).filter(s => ((s.odap || {}).records || []).some(r => (r.wrongs || []).length && [3, 7, 14].some(d => Math.abs((Date.now() - r.at) / 864e5 - d) < 1)));
+    const due = Object.values(D.students || {}).filter(s => (!s.status || s.status === '재원') && ((s.odap || {}).records || []).some(r => (r.wrongs || []).length && [3, 7, 14].some(d => Math.abs((Date.now() - r.at) / 864e5 - d) < 1)));
     if (due.length) out.push({ t: `오늘 오답 재도전할 학생 ${due.length}명`, d: due.slice(0, 5).map(s => s.name).join(' · ') + ' — 추천 문제지의 복습 칸에 들어갑니다', go: '#students' });
     return out;
   }

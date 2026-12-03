@@ -936,3 +936,8 @@ h1 { color: var(--fg); font-weight: 900 }
 .cropbar .cbt { display: flex; flex-direction: column; min-width: 0 }
 .cropbar .cbt span { font-size: 13px; overflow-wrap: anywhere }
 .cropbar .cbb { display: flex; gap: 6px }
+/* 학생 상태: 휴회 · 졸업 */
+.srow.off { opacity: .62 }
+.pill.stoff { background: var(--gold-soft); color: var(--gold-fg); font-size: 11px; vertical-align: 1px }
+.stoffbtn { display: block; margin: 10px 0 4px }
+.offlist { border-top: 1px dashed var(--line, #ddd); padding-top: 6px }
