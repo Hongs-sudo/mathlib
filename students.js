@@ -34,7 +34,11 @@ window.SudoStudents = function (H) {
     const st = D.students[sid], r = D.results[rid(sid, eid)], e = byId[eid];
     if (!st || !r || !e || !e.an) return null;
     const hist = resultsOf(sid).map(x => ({ x, e: byId[x.exam] })).filter(o => o.e && o.e.an)
-      .sort((a, b) => order(b.e, a.e)).map(o => { const sc = window.SudoReport.studentCalc(o.e, o.x).score; return { label: `${o.e.g}-${o.e.t} ${o.e.x}`, score: sc, me: o.e.id === eid, d: o.e.st && +o.e.st.avg > 0 ? Math.round((sc - o.e.st.avg) * 10) / 10 : null }; });
+      .sort((a, b) => order(b.e, a.e)).map(o => { const sc = window.SudoReport.studentCalc(o.e, o.x).score; return { label: `${o.e.g}-${o.e.t} ${o.e.x}`, score: sc, me: o.e.id === eid, d: o.e.st && +o.e.st.avg > 0 ? Math.round((sc - o.e.st.avg) * 10) / 10 : null, o2: hubOrd(o.e.y, o.e.t, o.e.x) }; });
+    // [HUB 연동] HUB "내신 결과"에서 보낸 점수 중, 이 앱에 문항 분석이 없는 시험을 점수 흐름에 더한다
+    const seen = new Set(hist.map(h => h.o2));
+    hubScores(st).forEach(h => { const o2 = hubOrd(h.y, h.t, h.x); if (seen.has(o2)) return; seen.add(o2); hist.push({ label: `${h.g || st.grade}-${h.t} ${h.x}`, score: h.score, me: false, d: +h.avg > 0 ? Math.round((h.score - h.avg) * 10) / 10 : null, o2, hub: true }); });
+    hist.sort((a, b) => a.o2 - b.o2);
     const upto = hist.findIndex(h => h.me);
     return { name: st.name, res: r, avg: avgOn ? average(eid) : null, hist: upto >= 0 ? hist.slice(0, upto + 1) : hist };
   }
@@ -109,7 +113,18 @@ window.SudoStudents = function (H) {
     if (st && !S.form && S.tab === 'prac' && H.PR) H.PR.panel($('#prBox'), st);
     if (st && !S.form && S.tab === 'book' && H.WN && H.WN()) H.WN().panel($('#wnBox'), st, render).catch(e => { const b = $('#wnBox'); if (b) b.innerHTML = `<div class="callout">교재 오답을 불러오지 못했습니다: ${esc(e.message)}</div>`; });
   }
+  // [HUB 연동] HUB "내신 결과"에서 보낸 점수 (student.hub.scores) — 읽기만 한다
+  const hubOrd = (y, t, x) => (+y || 0) * 100 + (+t || 0) * 10 + (String(x).indexOf('기말') >= 0 ? 1 : 0);
+  const hubScores = st => (((st || {}).hub || {}).scores || []).filter(h => h && h.score != null && isFinite(+h.score)).map(h => Object.assign({}, h, { score: +h.score })).sort((a, b) => hubOrd(a.y, a.t, a.x) - hubOrd(b.y, b.t, b.x));
+  function hubLine(st) {
+    const a = hubScores(st).slice(-5); if (!a.length) return '';
+    return `<p class="dl" style="margin:6px 0 2px" title="수학도서관 HUB의 내신 결과에서 보낸 점수입니다. HUB에서 고칩니다.">HUB 내신 결과 · ${a.map(h => `${h.y % 100}년 ${h.t}학기 ${esc(h.x)} <b>${h.score}</b>${h.fin ? '' : '<small>(가채점)</small>'}${+h.avg > 0 ? ` <small>평균 ${h.avg}</small>` : ''}`).join(' → ')}</p>`;
+  }
   function tabsHtml(st) {
+    const has = H.WN && H.WN();
+    return hubTop(st) + hubLine(st);
+  }
+  function hubTop(st) {
     const has = H.WN && H.WN();
     return `<div class="sttop"><div><b class="stname">${esc(st.name)}</b> <span class="dl">${esc(st.school)} ${st.grade}학년${st.cls ? ' · ' + esc(st.cls) : ''}${st.teacher ? ' · 담당 ' + esc(st.teacher) : ''}${(S.tab === 'book' || S.tab === 'prac') && has ? ' <button type="button" class="linkbtn" id="stEdit2">정보 고치기</button>' : ''}</span></div>
       ${has ? `<div class="segx sm" role="tablist"><button type="button" role="tab" data-tab="book" aria-selected="${S.tab === 'book'}">교재 오답</button><button type="button" role="tab" data-tab="exam" aria-selected="${S.tab === 'exam'}">시험 결과</button>${H.PR ? `<button type="button" role="tab" data-tab="prac" aria-selected="${S.tab === 'prac'}">추천 · 테스트</button>` : ''}</div>` : ''}</div>`;
